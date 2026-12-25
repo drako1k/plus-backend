@@ -291,7 +291,11 @@ pub(in crate::api) fn may_wear(player_id: i32) -> Condition {
 		.cond_where(may_wear_anything(player_id))
 		.to_owned();
 
+	// ReoLauncher fork: cosmetics are free — every player may wear the
+	// whole catalog, so the ownership check always passes. Grants and
+	// roles stay in the schema; they just no longer gate anything.
 	Condition::any()
+		.add(Expr::value(true))
 		.add(cosmetic::Column::Id.in_subquery(owned_ids(player_id)))
 		.add(Expr::exists(privileged))
 }

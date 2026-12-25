@@ -145,11 +145,15 @@ async fn endpoint(
 			.filter(player_owned_cosmetic::Column::PlayerId.eq(target.id))
 			.all(&state.database)
 			.await?;
+		// ReoLauncher fork: cosmetics are free — everyone wears the full
+		// catalog. The role lookup still runs so the query shape matches
+		// upstream, but its result no longer decides anything.
 		let wears_anything = UserRole::find()
 			.filter(may_wear_anything(target.id))
 			.one(&state.database)
 			.await?
-			.is_some();
+			.is_some()
+			|| true;
 
 		// No enabled check here: a cosmetic the player owns is theirs for good.
 		let owned_ids = owned.iter().map(|row| row.cosmetic_id).collect::<Vec<_>>();
