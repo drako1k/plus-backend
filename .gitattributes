@@ -1,1 +1,4 @@
 database/entities/src/entities/* linguist-generated=true
+
+# shell scripts must stay LF or linux containers choke on them
+*.sh text eol=lf

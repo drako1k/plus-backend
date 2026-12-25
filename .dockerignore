@@ -1,0 +1,6 @@
+target
+.local
+misc
+.git
+**/node_modules
+*.zip
