@@ -7,6 +7,7 @@ FROM rust:1-trixie AS build
 
 WORKDIR /build
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
+COPY .cargo ./.cargo
 COPY database ./database
 COPY src ./src
 
