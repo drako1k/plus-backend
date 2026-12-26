@@ -41,6 +41,7 @@ RUN apt-get update && \
 
 COPY --from=build /plus-backend /usr/local/bin/plus-backend
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
+COPY docker/seed-catalog.sql /usr/local/share/plus-backend/seed-catalog.sql
 RUN chmod +x /usr/local/bin/entrypoint.sh
 
 # Everything mutable lives under DATA_DIR so hosts that persist exactly one

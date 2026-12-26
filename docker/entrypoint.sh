@@ -200,6 +200,27 @@ mkdir -p "$DATA_DIR/status-site"
 printf '%s' '{"data":{"attributes":{"aggregate_state":"operational"}}}' > "$DATA_DIR/status-site/index.json"
 rclone serve http "$DATA_DIR/status-site" --addr 127.0.0.1:8090 --read-only 	>> "$DATA_DIR/rclone-status.log" 2>&1 &
 
+# --- catalog seed: upstream's public catalog, mirrored metadata, all free ---
+# the schema only exists after the backend's first migration run, so this
+# waits for it in the background. the sql is idempotent; once per boot.
+SEED_FILE="/usr/local/share/plus-backend/seed-catalog.sql"
+if [ -f "$SEED_FILE" ]; then
+	(
+		for _ in $(seq 1 60); do
+			if "$PGBIN/psql" -h 127.0.0.1 -U "$DBUSER" -d "$DBNAME" -tAc 				"SELECT 1 FROM cosmetic LIMIT 1" >/dev/null 2>&1; then
+				if "$PGBIN/psql" -h 127.0.0.1 -U "$DBUSER" -d "$DBNAME" -q 					-f "$SEED_FILE" >/dev/null 2>&1; then
+					log "catalog seed applied"
+				else
+					log "catalog seed FAILED — check sql"
+				fi
+				exit 0
+			fi
+			sleep 5
+		done
+		log "catalog seed skipped — schema never appeared"
+	) &
+fi
+
 log "starting plus-backend on $BIND_ADDR"
 plus-backend serve > >(tee -a "$DATA_DIR/backend.log") 2>&1 &
 BACKEND_PID=$!
