@@ -77,6 +77,14 @@ persist_secret() {
 }
 persist_secret TOKEN_KEY token_key
 persist_secret LINK_HASH_SALT link_hash_salt
+# chat messages are encrypted at rest (aes-256-gcm). key format upstream expects:
+# comma-separated id:base64 pairs plus the active id. generated once, persisted here —
+# losing it only makes old messages unreadable, it never locks anyone out.
+if [ -z "${MESSAGE_ENCRYPTION_KEYS:-}" ]; then
+	persist_secret MESSAGE_ENCRYPTION_KEY_RAW message_encryption_key
+	export MESSAGE_ENCRYPTION_KEYS="reo1:${MESSAGE_ENCRYPTION_KEY_RAW}"
+	export MESSAGE_ENCRYPTION_KEY_ID="${MESSAGE_ENCRYPTION_KEY_ID:-reo1}"
+fi
 
 # --- backend env defaults ---
 export DATABASE_URL="${DATABASE_URL:-postgres://$DBUSER@127.0.0.1:$PGPORT/$DBNAME}"
