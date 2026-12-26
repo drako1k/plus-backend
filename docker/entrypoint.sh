@@ -99,14 +99,36 @@ export AWS_ACCESS_KEY_ID="${AWS_ACCESS_KEY_ID:-unused}"
 export AWS_SECRET_ACCESS_KEY="${AWS_SECRET_ACCESS_KEY:-unused}"
 
 # --- cloudflared: the front door ---
+# Two modes, first one wins:
+#   CLOUDFLARED_CREDENTIALS + TUNNEL_ID + TUNNEL_HOSTNAME — locally-managed
+#     tunnel, ingress baked here. fully self-contained in the container.
+#   TUNNEL_TOKEN — remotely-managed tunnel, ingress lives in the dashboard.
 TUNNEL_PID=""
-if [ -n "${TUNNEL_TOKEN:-}" ]; then
-	log "starting cloudflared tunnel"
+BACKEND_PORT="${BIND_ADDR##*:}"
+if [ -n "${CLOUDFLARED_CREDENTIALS:-}" ] && [ -n "${TUNNEL_ID:-}" ] && [ -n "${TUNNEL_HOSTNAME:-}" ]; then
+	log "starting cloudflared tunnel (local config) for $TUNNEL_HOSTNAME"
+	mkdir -p "$DATA_DIR/cloudflared"
+	printf '%s' "$CLOUDFLARED_CREDENTIALS" > "$DATA_DIR/cloudflared/credentials.json"
+	chmod 600 "$DATA_DIR/cloudflared/credentials.json"
+	cat > "$DATA_DIR/cloudflared/config.yml" <<EOF
+tunnel: ${TUNNEL_ID}
+credentials-file: ${DATA_DIR}/cloudflared/credentials.json
+protocol: http2
+ingress:
+  - hostname: ${TUNNEL_HOSTNAME}
+    service: http://127.0.0.1:${BACKEND_PORT:-8080}
+  - service: http_status:404
+EOF
+	cloudflared tunnel --no-autoupdate --config "$DATA_DIR/cloudflared/config.yml" run \
+		> "$DATA_DIR/cloudflared.log" 2>&1 &
+	TUNNEL_PID=$!
+elif [ -n "${TUNNEL_TOKEN:-}" ]; then
+	log "starting cloudflared tunnel (dashboard-managed)"
 	cloudflared tunnel --no-autoupdate --protocol http2 run --token "$TUNNEL_TOKEN" \
 		> "$DATA_DIR/cloudflared.log" 2>&1 &
 	TUNNEL_PID=$!
 else
-	log "TUNNEL_TOKEN unset — no ingress tunnel (backend still listens on $BIND_ADDR)"
+	log "no tunnel credentials — no ingress (backend still listens on $BIND_ADDR)"
 fi
 
 # --- backup loop: pg_dump every interval, ship off-box, prune local copies ---
