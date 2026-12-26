@@ -77,6 +77,9 @@ persist_secret() {
 }
 persist_secret TOKEN_KEY token_key
 persist_secret LINK_HASH_SALT link_hash_salt
+# ed25519 seed for ReoLauncher server-join tickets. persisted like the login key:
+# rotating it only invalidates launcher join credentials, never accounts.
+persist_secret JOIN_AUTH_SEED join_auth_seed
 # chat messages are encrypted at rest (aes-256-gcm). key format upstream expects:
 # comma-separated id:base64 pairs plus the active id. generated once, persisted here —
 # losing it only makes old messages unreadable, it never locks anyone out.

@@ -7,6 +7,7 @@ pub(super) mod collections;
 pub(super) mod cosmetics;
 // mod global_chat; // todo: Currently disabled
 pub(super) mod groups;
+pub(super) mod join_auth;
 mod links;
 pub(super) mod oidc;
 pub(super) mod outfits;
@@ -31,6 +32,7 @@ pub(super) async fn setup_router() -> ApiRouter<ApiState> {
 		.merge(bundles::setup_router().await)
 		.merge(collections::setup_router().await)
 		.merge(links::setup_router().await)
+		.merge(join_auth::router())
 		.merge(oidc::setup_router().await)
 		.merge(outfits::setup_router().await)
 		.merge(players::setup_router().await)

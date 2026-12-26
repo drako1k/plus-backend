@@ -44,9 +44,10 @@ use axum::{
 };
 use schemars::{JsonSchema, schema_for};
 use futures::future::try_join_all;
+#[cfg(unix)]
+use tokio::signal::unix::{SignalKind, signal};
 use tokio::{
 	net::{TcpListener, TcpSocket},
-	signal::unix::{SignalKind, signal},
 	sync::watch,
 	time::timeout,
 };
@@ -383,13 +384,23 @@ pub(crate) async fn start(args: ServeArgs) {
 	}));
 	tokio::pin!(servers);
 
-	let mut terminated =
-		signal(SignalKind::terminate()).expect("Unable to listen for SIGTERM");
+	let terminated = async {
+		#[cfg(unix)]
+		{
+			let mut sigterm =
+				signal(SignalKind::terminate()).expect("Unable to listen for SIGTERM");
+			sigterm.recv().await;
+		}
+		#[cfg(not(unix))]
+		{
+			let _ = tokio::signal::ctrl_c().await;
+		}
+	};
 	tokio::select! {
 		served = &mut servers => {
 			panic!("A server stopped on its own: {served:?}");
 		}
-		_ = terminated.recv() => {}
+		_ = terminated => {}
 	}
 
 	tracing::info!("Shutting down");

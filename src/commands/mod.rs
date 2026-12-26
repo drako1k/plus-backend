@@ -264,6 +264,15 @@ pub(crate) struct ServeArgs {
 		fallback_with(secret_or_empty("TOKEN_KEY"))
 	)]
 	pub(crate) token_key: Secret,
+	/// Base64-encoded 32-byte Ed25519 seed signing short-lived server join tickets.
+	/// Kept outside the database so ticket validation stays stateless.
+	#[bpaf(
+		long("join-auth-seed"),
+		argument::<String>("KEY"),
+		map(Secret),
+		fallback_with(secret_or_empty("JOIN_AUTH_SEED"))
+	)]
+	pub(crate) join_auth_seed: Secret,
 	/// Secret salt for hashing tracked-link visitors. Falls back to the old
 	/// `ADMIN_PASSWORD` so existing unique-visitor counts carry on.
 	#[bpaf(long("link-hash-salt"), argument("ARG"), fallback_with(link_hash_salt_env))]
