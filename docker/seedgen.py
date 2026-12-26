@@ -149,12 +149,57 @@ def main():
                     f" VALUES ({vid}, {q(slot)}) ON CONFLICT DO NOTHING;"
                 )
 
+    # Advent lobby event. The christmas tree, board, presents and doors are all
+    # baked into the client jar (assets/polyplus/lobby/advent/*); the client only
+    # needs an ACTIVE daily_rewards event whose slot days fall in december (it
+    # derives the "advent" theme itself: MIN_DAYS=3, LAST_DOOR=24) to build the
+    # whole scene. Rewards point at real mirrored variants; claiming is mostly
+    # flavour since the whole catalog is already free, but unclaimed doors glow.
+    # claim_window_hours is generous so every door is claimable even late in
+    # the season, and ends_at decides how long the lobby stays decorated.
+    by_type = {}
+    for entry in catalog:
+        vids = [v["id"] for v in entry.get("variants") or []]
+        if vids:
+            by_type.setdefault(entry["type"], []).append(vids[0])
+    picked = []
+    order = sorted(by_type, key=lambda t: -len(by_type[t]))
+    while len(picked) < 24 and any(by_type.values()):
+        for t in order:
+            if by_type[t] and len(picked) < 24:
+                picked.append(by_type[t].pop(0))
+    if len(picked) >= 3:
+        rewards = [
+            {
+                "day": f"2026-12-{day:02d}",
+                "reward": {"type": "cosmetic", "cosmetic_id": picked[day - 1]},
+            }
+            for day in range(1, 25)
+        ]
+        config = json.dumps(
+            {
+                "kind": "daily_rewards",
+                "claim_window_hours": 24 * 31,
+                "rewards": rewards,
+            },
+            separators=(",", ":"),
+        )
+        lines.append(
+            "INSERT INTO event (id, name, starts_at, ends_at, config, created_at,"
+            " slug) VALUES (900001, 'Advent 2026', '2026-12-01T00:00:00Z',"
+            f" '2027-02-01T00:00:00Z', {q(config)}::jsonb, NOW(), 'advent-2026')"
+            " ON CONFLICT (id) DO NOTHING;"
+        )
+    else:
+        print("warning: not enough variants for advent doors, event skipped", file=sys.stderr)
+
     lines.append("COMMIT;")
     with open(OUT, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
     print(
         f"wrote {OUT}: {len(catalog)} entries ({groups} groups),"
-        f" {cosmetics} variants, {len(asset_ids)} assets; dropped: {dropped}",
+        f" {cosmetics} variants, {len(asset_ids)} assets, {len(picked)} advent doors;"
+        f" dropped: {dropped}",
         file=sys.stderr,
     )
 
