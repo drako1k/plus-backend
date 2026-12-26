@@ -74,6 +74,8 @@ struct Cape {
 	description: Option<String>,
 	#[serde(default)]
 	rank: Rank,
+	/// Card artwork; defaults to `covers/<the cape file's name>` next to `file`.
+	cover: Option<String>,
 }
 
 impl Cape {
@@ -82,6 +84,20 @@ impl Cape {
 	/// Carries the hash, so a replaced texture isn't served from old caches.
 	fn url(&self, base: &str) -> String {
 		format!("{base}/{}?v={}", self.file, self.sha256)
+	}
+
+	fn cover_file(&self) -> String {
+		self.cover.clone().unwrap_or_else(|| {
+			let name = self.file.rsplit('/').next().unwrap_or(&self.file);
+			format!("covers/{name}")
+		})
+	}
+
+	fn cover_storage_path(&self) -> String { format!("{PATH_PREFIX}{}", self.cover_file()) }
+
+	/// The cover derives from the cape texture, so the same hash versions it.
+	fn cover_url(&self, base: &str) -> String {
+		format!("{base}/{}?v={}", self.cover_file(), self.sha256)
 	}
 }
 
@@ -132,38 +148,50 @@ async fn sync_capes(state: &ApiState, base: &str) -> Result<(), SyncError> {
 	Ok(())
 }
 
+/// Upserts one image asset served from its url. Returns (id, created-or-url-changed).
+async fn store_image(
+	txn: &DatabaseTransaction,
+	path: String,
+	url: String,
+	hash: &str,
+) -> Result<(i32, bool), DbErr> {
+	let stored = Asset::find()
+		.filter(asset::Column::StoragePath.eq(&path))
+		.one(txn)
+		.await?;
+	Ok(match stored {
+		Some(stored) if stored.url.as_ref() == Some(&url) => (stored.id, false),
+		stored => {
+			let asset = asset::ActiveModel {
+				storage_path: Set(Some(path)),
+				url: Set(Some(url)),
+				asset_kind: Set(AssetKind::Image),
+				content_type: Set(Some("image/png".to_owned())),
+				hash: Set(Some(hash.to_owned())),
+				..Default::default()
+			};
+			let id = match stored {
+				Some(stored) => {
+					asset::ActiveModel { id: Set(stored.id), ..asset }.update(txn).await?.id
+				}
+				None => asset.insert(txn).await?.id,
+			};
+			(id, true)
+		}
+	})
+}
+
 /// Returns the cape's asset id when anything about the cape changed.
 async fn store_cape(
 	txn: &DatabaseTransaction,
 	cape: &Cape,
 	base: &str,
 ) -> Result<Option<i32>, DbErr> {
-	let (path, url) = (cape.storage_path(), cape.url(base));
-	let stored = Asset::find()
-		.filter(asset::Column::StoragePath.eq(&path))
-		.one(txn)
-		.await?;
-	let mut changed = false;
-	let asset_id = match stored {
-		Some(stored) if stored.url.as_ref() == Some(&url) => stored.id,
-		stored => {
-			changed = true;
-			let asset = asset::ActiveModel {
-				storage_path: Set(Some(path)),
-				url: Set(Some(url)),
-				asset_kind: Set(AssetKind::Image),
-				content_type: Set(Some("image/png".to_owned())),
-				hash: Set(Some(cape.sha256.clone())),
-				..Default::default()
-			};
-			match stored {
-				Some(stored) => {
-					asset::ActiveModel { id: Set(stored.id), ..asset }.update(txn).await?.id
-				}
-				None => asset.insert(txn).await?.id,
-			}
-		}
-	};
+	let (asset_id, asset_changed) =
+		store_image(txn, cape.storage_path(), cape.url(base), &cape.sha256).await?;
+	let (cover_id, cover_changed) =
+		store_image(txn, cape.cover_storage_path(), cape.cover_url(base), &cape.sha256).await?;
+	let mut changed = asset_changed || cover_changed;
 
 	let stored = Cosmetic::find()
 		.filter(cosmetic::Column::AssetId.eq(asset_id))
@@ -173,7 +201,8 @@ async fn store_cape(
 		Some(stored)
 			if stored.enabled
 				&& stored.name.as_ref() == Some(&cape.name)
-				&& stored.description == cape.description =>
+				&& stored.description == cape.description
+				&& stored.cover_asset_id == Some(cover_id) =>
 		{
 			stored.id
 		}
@@ -182,6 +211,7 @@ async fn store_cape(
 			let cosmetic = cosmetic::ActiveModel {
 				r#type: Set(CosmeticType::Cape),
 				asset_id: Set(Some(asset_id)),
+				cover_asset_id: Set(Some(cover_id)),
 				name: Set(Some(cape.name.clone())),
 				description: Set(cape.description.clone()),
 				enabled: Set(true),
@@ -317,5 +347,16 @@ mod tests {
 		let cape = &manifest.capes[0];
 		assert_eq!(cape.rank.tier(), 0);
 		assert_eq!(cape.url("https://x"), "https://x/capes/a.png?v=ab");
+		assert_eq!(cape.cover_file(), "covers/a.png");
+		assert_eq!(cape.cover_url("https://x"), "https://x/covers/a.png?v=ab");
+	}
+
+	#[test]
+	fn explicit_covers_win() {
+		let manifest: Manifest = serde_json::from_str(
+			r#"{"capes":[{"file":"capes/a.png","sha256":"ab","name":"A","cover":"art/a-card.png"}]}"#,
+		)
+		.expect("manifest parses");
+		assert_eq!(manifest.capes[0].cover_url("https://x"), "https://x/art/a-card.png?v=ab");
 	}
 }
