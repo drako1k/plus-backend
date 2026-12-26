@@ -9,6 +9,7 @@ mod list;
 mod manage;
 mod nameplate;
 mod put_player;
+pub(in crate::api) mod ranks;
 mod search;
 mod view;
 
@@ -291,13 +292,21 @@ pub(in crate::api) fn may_wear(player_id: i32) -> Condition {
 		.cond_where(may_wear_anything(player_id))
 		.to_owned();
 
-	// ReoLauncher fork: cosmetics are free — every player may wear the
-	// whole catalog, so the ownership check always passes. Grants and
-	// roles stay in the schema; they just no longer gate anything.
 	Condition::any()
-		.add(Expr::value(true))
 		.add(cosmetic::Column::Id.in_subquery(owned_ids(player_id)))
 		.add(Expr::exists(privileged))
+		.add(within_rank(player_id))
+}
+
+/// ReoLauncher fork: every enabled cosmetic is free, except those that need a
+/// higher rank than the player has.
+fn within_rank(player_id: i32) -> Condition {
+	Condition::all()
+		.add(cosmetic::Column::Enabled.eq(true))
+		.add(Expr::cust_with_values(
+			"NOT EXISTS (SELECT 1 FROM cosmetic_rank WHERE cosmetic_rank.cosmetic_id = 			 cosmetic.id AND cosmetic_rank.tier > COALESCE((SELECT player_rank.tier FROM 			 player_rank JOIN \"user\" ON \"user\".minecraft_uuid = 			 player_rank.minecraft_uuid WHERE \"user\".id = $1), 0))",
+			[player_id],
+		))
 }
 
 /// Matches the player's roles with `EQUIP_ANY_COSMETIC`.
@@ -744,6 +753,8 @@ pub(crate) mod tests {
 		assert!(sql.contains(r#""player_owned_cosmetic"."player_id" = 7) OR EXISTS("#), "{sql}");
 		assert!(sql.contains(r#""user_role"."user_id" = 7"#), "{sql}");
 		assert!(sql.contains(r#"("permissions" & 65536) <> 0"#), "{sql}");
+		assert!(sql.contains("FROM cosmetic_rank"), "{sql}");
+		assert!(sql.contains(r#""user".id = 7), 0)"#), "{sql}");
 	}
 
 	pub(crate) fn cosmetic(id: i32, r#type: CosmeticType) -> cosmetic::Model {

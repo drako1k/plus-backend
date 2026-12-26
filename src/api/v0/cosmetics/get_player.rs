@@ -13,11 +13,11 @@ use axum::{
 };
 use chrono::{DateTime, FixedOffset};
 use entities::{
-	player_equipped_cosmetic, player_owned_cosmetic, prelude::*,
+	cosmetic, player_equipped_cosmetic, player_owned_cosmetic, prelude::*,
 	sea_orm_active_enums::CosmeticType, user,
 };
 use schemars::JsonSchema;
-use sea_orm::{ColumnTrait as _, DbErr, EntityTrait, QueryFilter};
+use sea_orm::{ColumnTrait as _, DbErr, EntityTrait, QueryFilter, QuerySelect as _};
 use serde::{Deserialize, Serialize};
 use tokio::task::JoinSet;
 use uuid::Uuid;
@@ -28,7 +28,7 @@ use crate::api::{
 		account::OptionalAuthenticationExtractor,
 		cosmetics::{
 			Catalog, CosmeticInfo, EmoteInfo, EquippedCosmetics, group_cosmetics,
-			may_wear_anything,
+			may_wear,
 		},
 	},
 };
@@ -145,24 +145,16 @@ async fn endpoint(
 			.filter(player_owned_cosmetic::Column::PlayerId.eq(target.id))
 			.all(&state.database)
 			.await?;
-		// ReoLauncher fork: cosmetics are free — everyone wears the full
-		// catalog. The role lookup still runs so the query shape matches
-		// upstream, but its result no longer decides anything.
-		let wears_anything = UserRole::find()
-			.filter(may_wear_anything(target.id))
-			.one(&state.database)
-			.await?
-			.is_some()
-			|| true;
-
-		// No enabled check here: a cosmetic the player owns is theirs for good.
-		let owned_ids = owned.iter().map(|row| row.cosmetic_id).collect::<Vec<_>>();
-		let catalog = Catalog::with(&state, &owned_ids).await?;
-		let mut ids = if wears_anything {
-			catalog.rows.keys().copied().collect()
-		} else {
-			owned_ids
-		};
+		// ReoLauncher fork: the equip checks' own predicate, so the inventory
+		// lists exactly what the player's rank lets them wear.
+		let mut ids = Cosmetic::find()
+			.filter(may_wear(target.id))
+			.select_only()
+			.column(cosmetic::Column::Id)
+			.into_tuple::<i32>()
+			.all(&state.database)
+			.await?;
+		let catalog = Catalog::with(&state, &ids).await?;
 		if !is_self {
 			ids.retain(|id| response.equipped.values().any(|equipped| equipped == id));
 		}

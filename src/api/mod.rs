@@ -211,6 +211,7 @@ pub(crate) async fn start(args: ServeArgs) {
 	v0::groups::messages::spawn_deleted_content_sweeper(state.clone());
 	v0::social::encounters::spawn_encounter_tracker(state.clone());
 	v0::social::custom_status::spawn_custom_status_sweeper(state.clone());
+	v0::cosmetics::ranks::spawn_rank_sync(state.clone());
 
 	let mut openapi_v0 = OpenApi::default();
 	let v0 = v0::setup_router()
