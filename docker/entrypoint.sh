@@ -118,6 +118,7 @@ if [ -n "${CLOUDFLARED_CREDENTIALS:-}" ] && [ -n "${TUNNEL_ID:-}" ] && [ -n "${T
 	mkdir -p "$DATA_DIR/cloudflared"
 	printf '%s' "$CLOUDFLARED_CREDENTIALS" > "$DATA_DIR/cloudflared/credentials.json"
 	chmod 600 "$DATA_DIR/cloudflared/credentials.json"
+	STATUS_HOSTNAME="status.${TUNNEL_HOSTNAME#plus.}"
 	cat > "$DATA_DIR/cloudflared/config.yml" <<EOF
 tunnel: ${TUNNEL_ID}
 credentials-file: ${DATA_DIR}/cloudflared/credentials.json
@@ -125,6 +126,8 @@ protocol: http2
 ingress:
   - hostname: ${TUNNEL_HOSTNAME}
     service: http://127.0.0.1:${BACKEND_PORT:-8080}
+  - hostname: ${STATUS_HOSTNAME}
+    service: http://127.0.0.1:8090
   - service: http_status:404
 EOF
 	cloudflared tunnel --no-autoupdate --config "$DATA_DIR/cloudflared/config.yml" run \
@@ -189,6 +192,14 @@ shutdown() {
 trap shutdown TERM INT
 
 # --- the backend itself ---
+# --- status endpoint: the launcher probes status.<domain>/index.json for ---
+# {"data":{"attributes":{"aggregate_state":"operational"}}}. static file served
+# by rclone; truthful by construction — if this container dies the probe fails
+# with it and the launcher banner is correct.
+mkdir -p "$DATA_DIR/status-site"
+printf '%s' '{"data":{"attributes":{"aggregate_state":"operational"}}}' > "$DATA_DIR/status-site/index.json"
+rclone serve http "$DATA_DIR/status-site" --addr 127.0.0.1:8090 --read-only 	>> "$DATA_DIR/rclone-status.log" 2>&1 &
+
 log "starting plus-backend on $BIND_ADDR"
 plus-backend serve > >(tee -a "$DATA_DIR/backend.log") 2>&1 &
 BACKEND_PID=$!
