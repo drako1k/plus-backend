@@ -26,7 +26,8 @@ RUN apt-get update && \
         ca-certificates \
         curl \
         bash \
-        tzdata && \
+        tzdata \
+        unzip && \
     rm -rf /var/lib/apt/lists/*
 
 # cloudflared: the tunnel is the only ingress path on NAT/container hosts.
@@ -34,10 +35,13 @@ RUN curl -fsSL -o /usr/local/bin/cloudflared \
         "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64" && \
     chmod +x /usr/local/bin/cloudflared
 
-# rclone from the debian repos: backup shipping to any s3-compatible bucket.
-RUN apt-get update && \
-    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends rclone && \
-    rm -rf /var/lib/apt/lists/*
+# rclone pinned current release: backup shipping to any s3-compatible bucket.
+# debian's repo build is years behind and its b2 support is unreliable.
+RUN curl -fsSL -o /tmp/rclone.zip \
+        "https://downloads.rclone.org/v1.72.0/rclone-v1.72.0-linux-amd64.zip" && \
+    unzip -j /tmp/rclone.zip '*/rclone' -d /usr/local/bin && \
+    chmod +x /usr/local/bin/rclone && \
+    rm /tmp/rclone.zip
 
 COPY --from=build /plus-backend /usr/local/bin/plus-backend
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh

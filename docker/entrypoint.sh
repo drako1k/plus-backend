@@ -151,34 +151,51 @@ backup_once() {
 	stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 	file="$DATA_DIR/backups/plus-$stamp.dump"
 	mkdir -p "$DATA_DIR/backups"
-	if "$PGBIN/pg_dump" -h 127.0.0.1 -U "$DBUSER" -Fc "$DBNAME" > "$file" 2>/dev/null; then
-		if [ -n "${BACKUP_REMOTE:-}" ]; then
-			# BACKUP_REMOTE's prefix picks the backend: ":b2:bucket" uses backblaze's
-			# native api (B2_ACCOUNT_ID/B2_APPLICATION_KEY — note backblaze master
-			# keys work ONLY on the native api, not s3), ":s3:bucket" uses the s3
-			# flags. rclone ignores backend flags for backends not in use.
-			rclone copyto "$file" "$BACKUP_REMOTE/plus-$stamp.dump" --config /dev/null \
-				--b2-account "${B2_ACCOUNT_ID:-}" --b2-key "${B2_APPLICATION_KEY:-}" \
-				--s3-provider Other --s3-access-key-id "${AWS_ACCESS_KEY_ID:-}" \
-				--s3-secret-access-key "${AWS_SECRET_ACCESS_KEY:-}" \
-				--s3-endpoint "${BACKUP_S3_ENDPOINT:-${S3_BUCKET_ENDPOINT:-}}" \
-				--s3-region "${BACKUP_S3_REGION:-auto}" \
-				>> "$DATA_DIR/backup.log" 2>&1 \
-				&& log "backup shipped: plus-$stamp.dump" \
-				|| log "backup upload FAILED (local copy kept)"
-		fi
-		ls -1t "$DATA_DIR"/backups/plus-*.dump 2>/dev/null | tail -n +4 | xargs -r rm -f
-	else
+	if ! "$PGBIN/pg_dump" -h 127.0.0.1 -U "$DBUSER" -Fc "$DBNAME" > "$file" 2>/dev/null; then
 		log "pg_dump failed"
 		rm -f "$file"
+		return 1
 	fi
+	if [ -z "${BACKUP_REMOTE:-}" ]; then
+		return 0
+	fi
+	# BACKUP_REMOTE's prefix picks the backend: ":b2:bucket" uses backblaze's
+	# native api (B2_ACCOUNT_ID/B2_APPLICATION_KEY — note backblaze master
+	# keys work ONLY on the native api, not s3), ":s3:bucket" uses the s3
+	# flags. rclone ignores backend flags for backends not in use.
+	if rclone copyto "$file" "$BACKUP_REMOTE/plus-$stamp.dump" --config /dev/null \
+		--b2-account "${B2_ACCOUNT_ID:-}" --b2-key "${B2_APPLICATION_KEY:-}" \
+		--s3-provider Other --s3-access-key-id "${AWS_ACCESS_KEY_ID:-}" \
+		--s3-secret-access-key "${AWS_SECRET_ACCESS_KEY:-}" \
+		--s3-endpoint "${BACKUP_S3_ENDPOINT:-${S3_BUCKET_ENDPOINT:-}}" \
+		--s3-region "${BACKUP_S3_REGION:-auto}" \
+		> "$DATA_DIR/backup.last.log" 2>&1; then
+		log "backup shipped: plus-$stamp.dump"
+		cat "$DATA_DIR/backup.last.log" >> "$DATA_DIR/backup.log"
+	else
+		# failure detail goes to the console: backup.log lives on the volume
+		# where nobody reads it, the altare console is where eyes are.
+		log "backup upload FAILED (local copy kept) — rclone said:"
+		tail -5 "$DATA_DIR/backup.last.log" | sed 's/^/[backup] /' || true
+		cat "$DATA_DIR/backup.last.log" >> "$DATA_DIR/backup.log"
+		ls -1t "$DATA_DIR"/backups/plus-*.dump 2>/dev/null | tail -n +4 | xargs -r rm -f
+		return 1
+	fi
+	ls -1t "$DATA_DIR"/backups/plus-*.dump 2>/dev/null | tail -n +4 | xargs -r rm -f
+	return 0
 }
 if [ -n "${BACKUP_REMOTE:-}" ]; then
 	(
 		sleep 120   # let the service settle before the first dump
 		while true; do
-			backup_once
-			sleep "${BACKUP_INTERVAL:-21600}"
+			# failures retry quickly instead of waiting a whole interval —
+			# a transient network hiccup shouldn't cost 6 hours of coverage.
+			if backup_once; then
+				sleep "${BACKUP_INTERVAL:-21600}"
+			else
+				log "backup retry in 15 minutes"
+				sleep 900
+			fi
 		done
 	) &
 	BACKUP_PID=$!
