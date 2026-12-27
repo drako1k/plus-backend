@@ -149,6 +149,51 @@ def main():
                     f" VALUES ({vid}, {q(slot)}) ON CONFLICT DO NOTHING;"
                 )
 
+    # Private cosmetics: custom items hosted on the static backend, present in
+    # the catalog (so every client can render them) but with NULL
+    # store_product_id/base_price — invisible in the store, wearable from the
+    # locker. Ids in the 900000+ range never collide with mirrored upstream ids.
+    private = [
+        {
+            "id": 900001,
+            "type": "cape",
+            "name": "Exo-Shift Alloy",
+            "asset_id": 900001,
+            "asset_url": "https://drako1k.github.io/reo-backend/data/reolauncher/cosmetics/exo-shift-alloy.zip",
+            "cover_asset_id": 900002,
+            "cover_url": "https://drako1k.github.io/reo-backend/data/reolauncher/cosmetics/exo-shift-alloy-cover.png",
+            "slots": ["cape"],
+        },
+    ]
+    for item in private:
+        lines.append(
+            "INSERT INTO asset (id, storage_path, url, asset_kind, content_type,"
+            " hash, created_at, updated_at) VALUES ("
+            f"{item['asset_id']}, NULL, {q(item['asset_url'])}, 'bundle',"
+            " 'application/zip', NULL, NOW(), NOW()) ON CONFLICT (id) DO NOTHING;"
+        )
+        if item.get("cover_url"):
+            lines.append(
+                "INSERT INTO asset (id, storage_path, url, asset_kind, content_type,"
+                " hash, created_at, updated_at) VALUES ("
+                f"{item['cover_asset_id']}, NULL, {q(item['cover_url'])}, 'image',"
+                " 'image/png', NULL, NOW(), NOW()) ON CONFLICT (id) DO NOTHING;"
+            )
+        lines.append(
+            "INSERT INTO cosmetic (id, type, asset_id, name, enabled, group_id,"
+            " variant_name, variant_order, store_product_id, base_price,"
+            " description, cover_asset_id, purchase_count, created_at, updated_at)"
+            f" VALUES ({item['id']}, {q(item['type'])}, {item['asset_id']},"
+            f" {q(item['name'])}, true, NULL, NULL, 0, NULL, NULL,"
+            f" {q(item.get('description'))}, {item.get('cover_asset_id') or 'NULL'},"
+            " 0, NOW(), NOW()) ON CONFLICT (id) DO NOTHING;"
+        )
+        for slot in item.get("slots") or []:
+            lines.append(
+                "INSERT INTO cosmetic_allowed_slot (cosmetic_id, slot)"
+                f" VALUES ({item['id']}, {q(slot)}) ON CONFLICT DO NOTHING;"
+            )
+
     # Advent lobby event. The christmas tree, board, presents and doors are all
     # baked into the client jar (assets/polyplus/lobby/advent/*); the client only
     # needs an ACTIVE daily_rewards event whose slot days fall in december (it
