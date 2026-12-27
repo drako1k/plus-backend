@@ -153,10 +153,15 @@ backup_once() {
 	mkdir -p "$DATA_DIR/backups"
 	if "$PGBIN/pg_dump" -h 127.0.0.1 -U "$DBUSER" -Fc "$DBNAME" > "$file" 2>/dev/null; then
 		if [ -n "${BACKUP_REMOTE:-}" ]; then
+			# BACKUP_REMOTE's prefix picks the backend: ":b2:bucket" uses backblaze's
+			# native api (B2_ACCOUNT_ID/B2_APPLICATION_KEY — note backblaze master
+			# keys work ONLY on the native api, not s3), ":s3:bucket" uses the s3
+			# flags. rclone ignores backend flags for backends not in use.
 			rclone copyto "$file" "$BACKUP_REMOTE/plus-$stamp.dump" --config /dev/null \
-				--s3-provider Other --s3-access-key-id "${AWS_ACCESS_KEY_ID}" \
-				--s3-secret-access-key "${AWS_SECRET_ACCESS_KEY}" \
-				--s3-endpoint "${BACKUP_S3_ENDPOINT:-$S3_BUCKET_ENDPOINT}" \
+				--b2-account "${B2_ACCOUNT_ID:-}" --b2-key "${B2_APPLICATION_KEY:-}" \
+				--s3-provider Other --s3-access-key-id "${AWS_ACCESS_KEY_ID:-}" \
+				--s3-secret-access-key "${AWS_SECRET_ACCESS_KEY:-}" \
+				--s3-endpoint "${BACKUP_S3_ENDPOINT:-${S3_BUCKET_ENDPOINT:-}}" \
 				--s3-region "${BACKUP_S3_REGION:-auto}" \
 				>> "$DATA_DIR/backup.log" 2>&1 \
 				&& log "backup shipped: plus-$stamp.dump" \
