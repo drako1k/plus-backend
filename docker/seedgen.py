@@ -170,14 +170,16 @@ def main():
             "INSERT INTO asset (id, storage_path, url, asset_kind, content_type,"
             " hash, created_at, updated_at) VALUES ("
             f"{item['asset_id']}, NULL, {q(item['asset_url'])}, 'bundle',"
-            " 'application/zip', NULL, NOW(), NOW()) ON CONFLICT (id) DO NOTHING;"
+            " 'application/zip', NULL, NOW(), NOW()) ON CONFLICT (id) DO UPDATE"
+            " SET url = EXCLUDED.url, updated_at = NOW();"
         )
         if item.get("cover_url"):
             lines.append(
                 "INSERT INTO asset (id, storage_path, url, asset_kind, content_type,"
                 " hash, created_at, updated_at) VALUES ("
                 f"{item['cover_asset_id']}, NULL, {q(item['cover_url'])}, 'image',"
-                " 'image/png', NULL, NOW(), NOW()) ON CONFLICT (id) DO NOTHING;"
+                " 'image/png', NULL, NOW(), NOW()) ON CONFLICT (id) DO UPDATE"
+                " SET url = EXCLUDED.url, updated_at = NOW();"
             )
         lines.append(
             "INSERT INTO cosmetic (id, type, asset_id, name, enabled, group_id,"
