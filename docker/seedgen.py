@@ -161,7 +161,7 @@ def main():
             "asset_id": 900001,
             "asset_url": "https://drako1k.github.io/reo-backend/data/reolauncher/cosmetics/exo-shift-alloy.zip",
             "cover_asset_id": 900002,
-            "cover_url": "https://drako1k.github.io/reo-backend/data/reolauncher/cosmetics/exo-shift-alloy-cover.png",
+            "cover_url": "https://drako1k.github.io/reo-backend/data/reolauncher/cosmetics/exo-shift-alloy-cover.png?v=ba0794e18d4b2dfa",
             "slots": ["cape"],
         },
     ]
